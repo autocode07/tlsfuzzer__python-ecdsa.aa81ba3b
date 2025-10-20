@@ -831,57 +831,6 @@ class SigningKey(object):
         return cls._weierstrass_keygen(curve, entropy, hashfunc)
 
     @classmethod
-    def from_secret_exponent(cls, secexp, curve=NIST192p, hashfunc=sha1):
-        """
-        Create a private key from a random integer.
-
-        Note: it's a low level method, it's recommended to use the
-        :func:`~SigningKey.generate` method to create private keys.
-
-        :param int secexp: secret multiplier (the actual private key in ECDSA).
-            Needs to be an integer between 1 and the curve order.
-        :param curve: The curve on which the point needs to reside
-        :type curve: ~ecdsa.curves.Curve
-        :param hashfunc: The default hash function that will be used for
-            signing, needs to implement the same interface
-            as hashlib.sha1
-        :type hashfunc: callable
-
-        :raises MalformedPointError: when the provided secexp is too large
-            or too small for the curve selected
-        :raises RuntimeError: if the generation of public key from private
-            key failed
-
-        :return: Initialised SigningKey object
-        :rtype: SigningKey
-        """
-        if isinstance(curve.curve, CurveEdTw):
-            raise ValueError(
-                "Edwards keys don't support setting the secret scalar "
-                "(exponent) directly"
-            )
-        self = cls(_error__please_use_generate=True)
-        self.curve = curve
-        self.default_hashfunc = hashfunc
-        self.baselen = curve.baselen
-        n = curve.order
-        if not 1 <= secexp < n:
-            raise MalformedPointError(
-                "Invalid value for secexp, expected integer "
-                "between 1 and {0}".format(n)
-            )
-        pubkey_point = curve.generator * secexp
-        if hasattr(pubkey_point, "scale"):
-            pubkey_point = pubkey_point.scale()
-        self.verifying_key = VerifyingKey.from_public_point(
-            pubkey_point, curve, hashfunc, False
-        )
-        pubkey = self.verifying_key.pubkey
-        self.privkey = ecdsa.Private_key(pubkey, secexp)
-        self.privkey.order = n
-        return self
-
-    @classmethod
     def from_string(cls, string, curve=NIST192p, hashfunc=sha1):
         """
         Decode the private key from :term:`raw encoding`.
@@ -1299,18 +1248,6 @@ class SigningKey(object):
             self.verifying_key.to_string(),
             self.to_string(),
         )
-
-    def get_verifying_key(self):
-        """
-        Return the VerifyingKey associated with this private key.
-
-        Equivalent to reading the `verifying_key` field of an instance.
-
-        :return: a public key that can be used to verify the signatures made
-            with this SigningKey
-        :rtype: VerifyingKey
-        """
-        return self.verifying_key
 
     def sign_deterministic(
         self,
