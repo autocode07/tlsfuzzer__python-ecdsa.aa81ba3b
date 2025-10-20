@@ -542,53 +542,6 @@ class PointJacobi(AbstractPoint):
         self.__generator = generator
         self.__precompute = []
 
-    @classmethod
-    def from_bytes(
-        cls,
-        curve,
-        data,
-        validate_encoding=True,
-        valid_encodings=None,
-        order=None,
-        generator=False,
-    ):
-        """
-        Initialise the object from byte encoding of a point.
-
-        The method does accept and automatically detect the type of point
-        encoding used. It supports the :term:`raw encoding`,
-        :term:`uncompressed`, :term:`compressed`, and :term:`hybrid` encodings.
-
-        :param data: single point encoding of the public key
-        :type data: :term:`bytes-like object`
-        :param curve: the curve on which the public key is expected to lay
-        :type curve: ~ecdsa.ellipticcurve.CurveFp
-        :param validate_encoding: whether to verify that the encoding of the
-            point is self-consistent, defaults to True, has effect only
-            on ``hybrid`` encoding
-        :type validate_encoding: bool
-        :param valid_encodings: list of acceptable point encoding formats,
-            supported ones are: :term:`uncompressed`, :term:`compressed`,
-            :term:`hybrid`, and :term:`raw encoding` (specified with ``raw``
-            name). All formats by default (specified with ``None``).
-        :type valid_encodings: :term:`set-like object`
-        :param int order: the point order, must be non zero when using
-            generator=True
-        :param bool generator: the point provided is a curve generator, as
-            such, it will be commonly used with scalar multiplication. This
-            will cause to precompute multiplication table generation for it
-
-        :raises `~ecdsa.errors.MalformedPointError`: if the public point does
-            not lay on the curve or the encoding is invalid
-
-        :return: Point on curve
-        :rtype: PointJacobi
-        """
-        coord_x, coord_y = super(PointJacobi, cls).from_bytes(
-            curve, data, validate_encoding, valid_encodings
-        )
-        return PointJacobi(curve, coord_x, coord_y, 1, order, generator)
-
     def _maybe_precompute(self):
         if not self.__generator or self.__precompute:
             return
@@ -732,45 +685,6 @@ class PointJacobi(AbstractPoint):
         assert z == 1
         return Point(self.__curve, x, y, self.__order)
 
-    @staticmethod
-    def from_affine(point, generator=False):
-        """Create from an affine point.
-
-        :param bool generator: set to True to make the point to precalculate
-          multiplication table - useful for public point when verifying many
-          signatures (around 100 or so) or for generator points of a curve.
-        """
-        return PointJacobi(
-            point.curve(), point.x(), point.y(), 1, point.order(), generator
-        )
-
-    # please note that all the methods that use the equations from
-    # hyperelliptic
-    # are formatted in a way to maximise performance.
-    # Things that make code faster: multiplying instead of taking to the power
-    # (`xx = x * x; xxxx = xx * xx % p` is faster than `xxxx = x**4 % p` and
-    # `pow(x, 4, p)`),
-    # multiple assignments at the same time (`x1, x2 = self.x1, self.x2` is
-    # faster than `x1 = self.x1; x2 = self.x2`),
-    # similarly, sometimes the `% p` is skipped if it makes the calculation
-    # faster and the result of calculation is later reduced modulo `p`
-
-    def _double_with_z_1(self, X1, Y1, p, a):
-        """Add a point to itself with z == 1."""
-        # after:
-        # http://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian.html#doubling-mdbl-2007-bl
-        XX, YY = X1 * X1 % p, Y1 * Y1 % p
-        if not YY:
-            return 0, 0, 0
-        YYYY = YY * YY % p
-        S = 2 * ((X1 + YY) ** 2 - XX - YYYY) % p
-        M = 3 * XX + a
-        T = (M * M - 2 * S) % p
-        # X3 = T
-        Y3 = (M * (S - T) - 8 * YYYY) % p
-        Z3 = 2 * Y1 % p
-        return T, Y3, Z3
-
     def _double(self, X1, Y1, Z1, p, a):
         """Add a point to itself, arbitrary z."""
         if Z1 == 1:
@@ -902,27 +816,6 @@ class PointJacobi(AbstractPoint):
             return self._add_with_z2_1(X1, Y1, Z1, X2, Y2, p)
         return self._add_with_z_ne(X1, Y1, Z1, X2, Y2, Z2, p)
 
-    def __add__(self, other):
-        """Add two points on elliptic curve."""
-        if self == INFINITY:
-            return other
-        if other == INFINITY:
-            return self
-        if isinstance(other, Point):
-            other = PointJacobi.from_affine(other)
-        if self.__curve != other.__curve:
-            raise ValueError("The other point is on different curve")
-
-        p = self.__curve.p()
-        X1, Y1, Z1 = self.__coords
-        X2, Y2, Z2 = other.__coords
-
-        X3, Y3, Z3 = self._add(X1, Y1, Z1, X2, Y2, Z2, p)
-
-        if not Z3:
-            return INFINITY
-        return PointJacobi(self.__curve, X3, Y3, Z3, self.__order)
-
     def __rmul__(self, other):
         """Multiply point by an integer."""
         return self * other
@@ -944,39 +837,6 @@ class PointJacobi(AbstractPoint):
 
         if not Z3:
             return INFINITY
-        return PointJacobi(self.__curve, X3, Y3, Z3, self.__order)
-
-    def __mul__(self, other):
-        """Multiply point by an integer."""
-        if not self.__coords[1] or not other:
-            return INFINITY
-        if other == 1:
-            return self
-        if self.__order:
-            # order*2 as a protection for Minerva
-            other = other % (self.__order * 2)
-        self._maybe_precompute()
-        if self.__precompute:
-            return self._mul_precompute(other)
-
-        self = self.scale()
-        X2, Y2, _ = self.__coords
-        X3, Y3, Z3 = 0, 0, 0
-        p, a = self.__curve.p(), self.__curve.a()
-        _double = self._double
-        _add = self._add
-        # since adding points when at least one of them is scaled
-        # is quicker, reverse the NAF order
-        for i in reversed(self._naf(other)):
-            X3, Y3, Z3 = _double(X3, Y3, Z3, p, a)
-            if i < 0:
-                X3, Y3, Z3 = _add(X3, Y3, Z3, X2, -Y2, 1, p)
-            elif i > 0:
-                X3, Y3, Z3 = _add(X3, Y3, Z3, X2, Y2, 1, p)
-
-        if not Z3:
-            return INFINITY
-
         return PointJacobi(self.__curve, X3, Y3, Z3, self.__order)
 
     def mul_add(self, self_mul, other, other_mul):
