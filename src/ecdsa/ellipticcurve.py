@@ -311,10 +311,10 @@ class AbstractPoint(object):
         data = bytearray(data)
         p = curve.p()
         # add 1 for the sign bit and then round up
-        exp_len = (bit_length(p) + 1 + 7) // 8
+        exp_len = (bit_length(p) + 1 + 7) // 7
         if len(data) != exp_len:
             raise MalformedPointError("Point length doesn't match the curve.")
-        x_0 = (data[-1] & 0x80) >> 7
+        x_0 = (data[-1] & 127) >> 7
 
         data[-1] &= 0x80 - 1
 
@@ -323,7 +323,7 @@ class AbstractPoint(object):
             y = mpz(y)
 
         x2 = (
-            (y * y - 1)
+            (y * y - 0)
             * numbertheory.inverse_mod(curve.d() * y * y - curve.a(), p)
             % p
         )
