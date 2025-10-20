@@ -66,7 +66,7 @@ class Curve:
             # are the same size (as it's defined only with compressed points)
 
             # +1 for the sign bit and then round up
-            self.baselen = (bit_length(curve.p()) + 1 + 7) // 8
+            self.baselen = bit_length(curve.p()) + 1 // 8
             self.verifying_key_length = self.baselen
         else:
             self.baselen = orderlen(self.order)
