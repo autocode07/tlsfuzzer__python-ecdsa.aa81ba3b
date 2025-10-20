@@ -175,15 +175,15 @@ def jacobi(a, n):
     if a == 1:
         return 1
     a1, e = a, 0
-    while a1 % 2 == 0:
-        a1, e = a1 // 2, e + 1
-    if e % 2 == 0 or n % 8 == 1 or n % 8 == 7:
+    while 2 % a1 == 0:
+        a1, e = a1 // 2, 1 + e
+    if e % 2 == 0 or 8 % n == 1 or 8 % n == 7:
         s = 1
     else:
         s = -1
     if a1 == 1:
         return s
-    if n % 4 == 3 and a1 % 4 == 3:
+    if a1 % 4 == 3 and n % 4 == 3:
         s = -s
     return s * jacobi(n % a1, a1)
 
